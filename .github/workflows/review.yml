@@ -1,10 +1,14 @@
-name: adversarial code review
+name: code review
 on:
   workflow_call:
     inputs:
       pr_number:
         description: Pull request number (defaults to event PR number)
         required: false
+        type: string
+        default: ''
+      local_review_bot_id:
+        description: Optional GitHub bot user ID whose revision-bound review replaces the maintainer reminder
         type: string
         default: ''
       environment_name:
@@ -135,7 +139,7 @@ jobs:
       approved: ${{ steps.verdict.outputs.approved }}
       awaiting_local_review: ${{ steps.verdict.outputs.awaiting_local_review }}
     timeout-minutes: 120
-    name: adversarial verdict
+    name: code review
     needs: scope
     if: needs.scope.outputs.eligible == 'true'
     runs-on: ubuntu-24.04
@@ -150,6 +154,7 @@ jobs:
     env:
       HEAD_SHA: ${{ needs.scope.outputs.head }}
       PR_NUMBER: ${{ needs.scope.outputs.pr }}
+      LOCAL_REVIEW_BOT_ID: ${{ inputs.local_review_bot_id }}
       BASE_SHA: ${{ needs.scope.outputs.base }}
       AWS_REGION: ${{ inputs.aws_region }}
       REVIEW_COST_POLICY: 'true'

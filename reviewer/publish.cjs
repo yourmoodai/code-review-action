@@ -1,5 +1,15 @@
 const marker = '<!-- savior-adversarial-review -->';
 
+async function local_review({github, context, pull, bot_id}) {
+  if (!bot_id || !pull.head.repo?.id || pull.head.repo.id !== pull.base.repo?.id) return;
+  const reviews = await github.paginate(github.rest.pulls.listReviews, {...context.repo, pull_number:pull.number, per_page:100});
+  const latest = require('./approval.cjs').latest_reviews(reviews).find(review=>
+    review.user?.type === 'Bot' && String(review.user.id) === bot_id);
+  const binding = `<!-- code-review-handoff:${pull.base.repo.id}:${pull.number}:${pull.base.sha}:${pull.head.sha} -->`;
+  if (latest?.commit_id === pull.head.sha && ['APPROVED','CHANGES_REQUESTED'].includes(latest.state) &&
+      latest.body?.split('\n', 2)[1] === binding) return latest;
+}
+
 function verdict(report) {
   if (typeof report.body !== 'string' || !report.body.trim()) throw Error('review body is empty or missing');
   if (report.body.length > 2300) throw Error(`review body exceeds publication limit: ${report.body.length} characters`);
@@ -11,6 +21,8 @@ function verdict(report) {
 
 module.exports = async function publish({github, context, core, head, pr, phase, report, evidence, reason, quote, quote_artifact}) {
   const args = {...context.repo, pull_number:Number(pr)};
+  const handoff = report && ['cost_limit','qualification_required'].includes(report.blocked_reason);
+  const received = async pull => local_review({github,context,pull,bot_id:process.env.LOCAL_REVIEW_BOT_ID});
   async function current() {
     const pull = (await github.rest.pulls.get(args)).data;
     return pull.state === 'open' && (phase === 'blocked' || !pull.draft) && pull.head.sha === head;
@@ -23,7 +35,9 @@ module.exports = async function publish({github, context, core, head, pr, phase,
   else if (phase === 'failed') content = require('./status.cjs').render(reason || 'infrastructure_failed');
   else if (phase === 'blocked') content = require('./status.cjs').render(reason,quote,report?.budget);
   else if (phase === 'complete') {
-    if (report.blocked_reason) content = require('./status.cjs').render(report.blocked_reason,report.quote,report.budget,report);
+    if (handoff && process.env.LOCAL_REVIEW_BOT_ID && await received((await github.rest.pulls.get(args)).data))
+      content = 'Local code review received. Follow the pull request readiness check for the result.';
+    else if (report.blocked_reason) content = require('./status.cjs').render(report.blocked_reason,report.quote,report.budget,report);
     else {clean = verdict(report); content = report.body;}
   }
   else throw Error('invalid publication phase');
@@ -50,7 +64,7 @@ module.exports = async function publish({github, context, core, head, pr, phase,
       const detail = report.blocked_reason === 'cost_limit'
         ? require('./status.cjs').blocking_allowances(report.quote)
         : 'Configured model routing requires qualification.';
-      if (owners.length && await current()) await github.rest.issues.createComment({...context.repo,issue_number:Number(pr),
+      if (owners.length && await current() && !await received(pull)) await github.rest.issues.createComment({...context.repo,issue_number:Number(pr),
         body:`${notification}\n${owners.join(' ')}: hosted review paused. ${detail} A maintainer can run a local review from trusted main with \`npm run review:local -- ${pr}\`. Automated approval remains required. See the review status for the reservation and allowances.`});
     }
     if (!report.findings?.length && !report.context_gaps?.length && !report.review_failures?.length) {
@@ -81,3 +95,4 @@ module.exports = async function publish({github, context, core, head, pr, phase,
   return clean;
 };
 module.exports.verdict = verdict;
+module.exports.local_review = local_review;

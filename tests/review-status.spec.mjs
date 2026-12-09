@@ -4,6 +4,26 @@ import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import snapshot from '../reviewer/test_status.cjs';
+import publish from '../reviewer/publish.cjs';
+
+test('only the configured bot verdict on the current PR, base and head silences a reminder',async()=>{
+  const pull={number:7,base:{sha:'base',repo:{id:1}},head:{sha:'head',repo:{id:1}}};
+  const review={id:1,user:{type:'Bot',id:5},state:'APPROVED',commit_id:'head',
+    body:'receipt\n<!-- code-review-handoff:1:7:base:head -->\nreview'};
+  const reviews=[review];
+  const args={pull,bot_id:'5',context:{repo:{}},github:{rest:{pulls:{listReviews:'reviews'}},paginate:async()=>reviews}};
+  assert.equal(await publish.local_review(args),review);
+  review.state='CHANGES_REQUESTED';
+  assert.equal(await publish.local_review(args),review);
+  for (const change of [{state:'DISMISSED'},{body:'old revision'},{commit_id:'older'}]) {
+    reviews.push({...review,id:2,...change});
+    assert.equal(await publish.local_review(args),undefined);
+    reviews.pop();
+  }
+  assert.equal(await publish.local_review({...args,bot_id:'6'}),undefined);
+  pull.head.repo.id=2;
+  assert.equal(await publish.local_review(args),undefined);
+});
 
 const runs=['verify.yml','commit-messages.yml','qualification.yml'].map((file,i)=>({id:i+1,head_sha:'head',event:'pull_request',path:'.github/workflows/'+file,status:'completed',conclusion:'success',run_attempt:2,html_url:'https://example.test/run/'+i}));
 async function exercise({checks=runs,head='head'}={}) {
