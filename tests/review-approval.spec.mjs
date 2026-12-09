@@ -289,9 +289,13 @@ test('workflow serializes waivers and spending, keeps trusted checkouts, and gat
   const workflow=yaml.load(fs.readFileSync(new URL('../.github/workflows/review.yml',import.meta.url),'utf8'));
   assert.equal(workflow.on.issue_comment,undefined);
   assert.equal(workflow.concurrency,undefined);
-  assert.deepEqual(workflow.jobs.review.concurrency,{group:'bedrock-review-spending','cancel-in-progress':false});
+  assert.deepEqual(workflow.jobs.review.concurrency,{group:'bedrock-review-spending',queue:'max'});
   assert.equal(workflow.jobs.review.env.REVIEW_COST_POLICY,'true');
   const steps=workflow.jobs.review.steps,index=name=>steps.findIndex(s=>s.name===name);
+  const upload=steps.findIndex(s=>s.id==='checkpoint');
+  assert.ok(upload>=0);
+  assert.equal(steps[upload+1].name,'sealed pilot checkpoint ${{ steps.checkpoint.outputs.artifact-id }}');
+  assert.match(steps[upload+1].if,/steps\.checkpoint\.outcome == 'success'/);
   assert.equal(steps[index('qualify and assess')]['timeout-minutes'],10);
   assert.ok(index('verify explicit PR spending approval')<index('estimate and authorize spending without inference'));
   assert.ok(index('estimate and authorize spending without inference')<index('revalidate before inference'));

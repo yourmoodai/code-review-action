@@ -54,7 +54,8 @@ jobs:
       - name: lint workflows with actionlint
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          actionlint
+          # The pinned schema predates concurrency.queue, which the workflow tests verify.
+          actionlint -ignore '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
       - name: verify no hardcoded aws account ids in tracked files
         run: |
           if git grep -nE '\b[0-9]{12}\b' -- ':!reviewer/test_*.py' ':!tests/*.spec.mjs' ':!reviewer/requirements.txt' ':!package-lock.json'; then
