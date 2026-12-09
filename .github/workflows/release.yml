@@ -1,0 +1,54 @@
+name: release
+on:
+  release:
+    types: [published]
+  push:
+    tags: ['v*.*.*']
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.event.release.tag_name || github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  floating-tags:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+      - name: enforce trivy security gate before tagging
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          ignore-unfixed: false
+          exit-code: '1'
+      - name: update floating major and minor tags
+        if: "!contains(env.RELEASE_TAG, '-')"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "error: expected stable semver tag vX.Y.Z, got ${RELEASE_TAG}" >&2
+            exit 1
+          fi
+          major="${RELEASE_TAG%%.*}"
+          minor="${RELEASE_TAG%.*}"
+          sha="$(git rev-parse "${RELEASE_TAG}^{commit}")"
+          for tag in "$major" "$minor"; do
+            if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+              gh api --method PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${tag}" \
+                -f sha="$sha" -F force=true >/dev/null
+            else
+              gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+                -f ref="refs/tags/${tag}" -f sha="$sha" >/dev/null
+            fi
+            echo "updated floating tag ${tag} -> ${RELEASE_TAG} (${sha})"
+          done

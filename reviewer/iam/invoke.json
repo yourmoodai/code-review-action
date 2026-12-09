@@ -1,0 +1,16 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": [
+        "arn:aws:bedrock:us-east-1:<AWS_ACCOUNT_ID>:inference-profile/us.amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-east-2::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-west-1::foundation-model/amazon.ergo-1.0",
+        "arn:aws:bedrock:us-west-2::foundation-model/amazon.ergo-1.0"
+      ]
+    }
+  ]
+}

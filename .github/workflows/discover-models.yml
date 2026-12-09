@@ -1,0 +1,55 @@
+name: discover bedrock models
+on:
+  workflow_call:
+    inputs:
+      role_to_assume:
+        description: AWS IAM Role ARN for Bedrock discovery (falls back to vars.BEDROCK_DISCOVERY_ROLE_ARN)
+        required: false
+        type: string
+        default: ''
+      allowed_account_ids:
+        description: Allowed AWS account IDs (falls back to vars.BEDROCK_ALLOWED_ACCOUNT_IDS)
+        required: false
+        type: string
+        default: ''
+      aws_region:
+        description: AWS region for Bedrock model discovery
+        required: false
+        type: string
+        default: us-east-1
+      reviewer_ref:
+        description: Ref of yourmoodai/code-review-action to execute
+        required: false
+        type: string
+        default: v1
+permissions:
+  contents: read
+jobs:
+  discover:
+    if: inputs.role_to_assume != '' || vars.BEDROCK_DISCOVERY_ROLE_ARN != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ inputs.aws_region }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: yourmoodai/code-review-action
+          ref: ${{ inputs.reviewer_ref }}
+          persist-credentials: false
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ inputs.role_to_assume || vars.BEDROCK_DISCOVERY_ROLE_ARN }}
+          aws-region: ${{ inputs.aws_region }}
+          allowed-account-ids: ${{ inputs.allowed_account_ids || vars.BEDROCK_ALLOWED_ACCOUNT_IDS }}
+      - name: discover without inference
+        run: python3 reviewer/models.py discover > model-inventory.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: reviewer-model-inventory
+          path: model-inventory.json
+          retention-days: 7
+          if-no-files-found: error

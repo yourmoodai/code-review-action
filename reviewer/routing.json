@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "roles": {
+    "correctness": "amazon_ergo",
+    "security": "amazon_ergo",
+    "compatibility": "amazon_ergo",
+    "elephant": "amazon_ergo",
+    "verification": "amazon_ergo"
+  }
+}
