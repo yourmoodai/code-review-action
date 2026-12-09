@@ -28,6 +28,14 @@ def aws(service, operation, **payload):
 
 
 def account():
+    role = os.environ.get('REVIEW_DISCOVERY_ROLE_ARN')
+    if role:
+        parts = role.split(':', 5)
+        if (len(parts) != 6 or parts[0] != 'arn' or parts[2:4] != ['iam', ''] or
+                not parts[4].isascii() or not parts[4].isdigit() or len(parts[4]) != 12 or
+                not parts[5].startswith('role/') or len(parts[5]) == 5):
+            raise ValueError('invalid discovery role arn')
+        return parts[4]
     trust_path = ROOT/'iam/trust.json' if (ROOT/'iam/trust.json').exists() else ROOT/'iam/trust.json.example'
     trust = json.loads(trust_path.read_text())
     arn = trust['Statement'][0]['Principal']['Federated']

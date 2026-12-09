@@ -42,6 +42,10 @@ on:
         required: false
         type: string
         default: code-review-pilot
+      review_config_dir:
+        description: Directory in the trusted caller revision containing the model catalog, routing, IAM trust document and optional spending recoveries
+        type: string
+        default: ''
       review_model:
         description: Optional candidate model override
         required: false
@@ -126,7 +130,7 @@ jobs:
   review:
     concurrency:
       group: bedrock-review-spending
-      cancel-in-progress: false
+      queue: max
     outputs:
       approved: ${{ steps.verdict.outputs.approved }}
       awaiting_local_review: ${{ steps.verdict.outputs.awaiting_local_review }}
@@ -149,6 +153,7 @@ jobs:
       BASE_SHA: ${{ needs.scope.outputs.base }}
       AWS_REGION: ${{ inputs.aws_region }}
       REVIEW_COST_POLICY: 'true'
+      REVIEW_PILOT_PREFIX: ${{ inputs.pilot_prefix }}
       REVIEW_COMMAND_PREFIX: ${{ inputs.command_prefix }}
       REVIEW_MARKER_PREFIX: ${{ inputs.marker_prefix }}
       BEDROCK_REVIEW_CANDIDATE: ${{ inputs.review_model }}
@@ -169,6 +174,18 @@ jobs:
           ref: ${{ inputs.reviewer_ref }}
           path: _code_review_action
           persist-credentials: false
+      - name: load caller review configuration
+        if: inputs.review_config_dir != ''
+        env:
+          CONFIG_DIR: ${{ inputs.review_config_dir }}
+        run: |
+          config=$(realpath -e -- "$CONFIG_DIR")
+          [[ "$config" == "$GITHUB_WORKSPACE/"* ]]
+          for file in models.json routing.json iam/trust.json; do
+            source_file=$(realpath -e -- "$config/$file")
+            [[ "$source_file" == "$config/"* && -f "$source_file" ]]
+            cp -- "$source_file" "_code_review_action/reviewer/$file"
+          done
       - name: update review status
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
@@ -194,6 +211,8 @@ jobs:
       - name: restore pilot budget
         if: needs.scope.outputs.enabled == 'true'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REVIEW_RECOVERIES_DIR: ${{ inputs.review_config_dir && format('{0}/recoveries', inputs.review_config_dir) || '' }}
         with:
           retries: 2
           script: |
@@ -294,6 +313,9 @@ jobs:
           overwrite: true
           retention-days: 90
           if-no-files-found: error
+      - name: sealed pilot checkpoint ${{ steps.checkpoint.outputs.artifact-id }}
+        if: ${{ !cancelled() && steps.checkpoint.outcome == 'success' }}
+        run: echo 'recorded cumulative ledger'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: adversarial-report

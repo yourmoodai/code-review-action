@@ -17,6 +17,14 @@ from model_catalog import active_role, load, selected, validate
 
 
 class RoutingTests(unittest.TestCase):
+    def test_discovery_checks_the_configured_role_account(self):
+        env = {'REVIEW_DISCOVERY_ROLE_ARN': 'arn:aws:iam::123456789012:role/team/discover', 'AWS_REGION': 'us-east-1'}
+        with patch.dict(os.environ, env), patch.object(models, 'aws', return_value={'Account':'123456789012'}):
+            models.check_account()
+        with patch.dict(os.environ, env), patch.object(models, 'aws', return_value={'Account':'210987654321'}):
+            with self.assertRaisesRegex(ValueError, 'trust boundary'):
+                models.check_account()
+
     def test_workers_preserve_candidate_routing_and_diagnostics(self):
         from adversarial_review import review_diff
         from diagnostics import capture, record

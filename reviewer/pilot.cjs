@@ -1,7 +1,7 @@
 // Artifact reservations survive runner loss. Missing reconciliation consumes the pilot.
 const fs = require('node:fs');
 const {createHash} = require('node:crypto');
-const pilot = 'haiku45-pilot-20261015';
+const pilot = process.env.REVIEW_PILOT_PREFIX || 'haiku45-pilot-20261015';
 
 async function jobs_for_run(github, repo, run) {
   const actions = github.rest.actions;
