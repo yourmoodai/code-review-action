@@ -63,7 +63,7 @@ module.exports = async function publish({github, context, core, head, pr, phase,
       const owners = await require('./codeowners.cjs').owners({github,context,pr:pull});
       const detail = report.blocked_reason === 'cost_limit'
         ? require('./status.cjs').blocking_allowances(report.quote)
-        : 'Configured model routing requires qualification.';
+        : require('./status.cjs').qualification_pause(report.quote);
       if (owners.length && await current() && !await received(pull)) await github.rest.issues.createComment({...context.repo,issue_number:Number(pr),
         body:`${notification}\n${owners.join(' ')}: hosted review paused. ${detail} A maintainer can run a local review from trusted main with \`npm run review:local -- ${pr}\`. Automated approval remains required. See the review status for the reservation and allowances.`});
     }
