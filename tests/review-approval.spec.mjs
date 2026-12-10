@@ -248,12 +248,27 @@ test('qualification_required unlocks local review handoff without permitting a c
   approval.handoff_block(f.quote,f.pr,'org/repo');
   assert.throws(()=>approval.cost_block(f.quote,f.pr,'org/repo'),/quote_stale/);
   const body=status.render('qualification_required',f.quote);
+  assert.match(body,/zero model calls/);
+  assert.doesNotMatch(body,/33-batch/);
   assert.match(body,/qualify_routing/);
   assert.match(body,/\$1\.08/);
   const report={commit_id:head,blocked_reason:'qualification_required',quote:f.quote};
   const approved=await publish({...f,head,pr:5,phase:'complete',report,quote_artifact:f.artifact.name});
   assert.equal(approved,false);
   assert.equal(f.outputs.awaiting_local_review,'true');
+});
+
+test('preflight displays the frozen PR plans and model separately from qualification',()=>{
+  const quote=fixture().quote;
+  quote.binding.routing={routing:{roles:{correctness:'amazon_ergo',security:'amazon_ergo'}}};
+  quote.review_sizing={baseline:{chunks:3,first_pass_calls:9,first_pass_nanodollars:186773400,complete_evidence:true},
+    adaptive:{chunks:1,first_pass_calls:3,first_pass_nanodollars:118869300,complete_evidence:true}};
+  const body=status.render('qualification_required',quote);
+  assert.match(body,/qualification is required for `amazon_ergo`/);
+  assert.ok(body.includes('| baseline | 3 | 9 | $0.19 | complete |'));
+  assert.ok(body.includes('| adaptive | 1 | 3 | $0.12 | complete |'));
+  delete quote.review_sizing.adaptive.first_pass_calls;
+  assert.ok(status.render('qualification_required',quote).includes('| adaptive | 1 | — |'));
 });
 
 test('planning failures expose bounded diagnostics without submitting a review',async()=>{

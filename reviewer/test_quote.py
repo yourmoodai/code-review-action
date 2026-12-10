@@ -12,7 +12,7 @@ import zipfile
 from budget import Ledger
 from bedrock_client import complete
 import preflight
-from quote import create, estimate, inspect_archive, validate, apply_policy
+from quote import create, estimate, inspect_archive, validate, apply_policy, sizing
 
 ENV = {'GITHUB_REPOSITORY':'org/repo', 'PR_NUMBER':'5', 'BASE_SHA':'base', 'HEAD_SHA':'head',
        'AWS_REGION':'us-east-1', 'GITHUB_RUN_ID':'7', 'GITHUB_ACTIONS':'true', 'BEDROCK_REVIEW_ENABLED':'true', 'REVIEW_COST_POLICY':'true'}
@@ -50,6 +50,10 @@ class QuoteTests(unittest.TestCase):
         self.assertGreater(inline['projected_nanodollars'], inline['estimated_nanodollars'])
         cached = estimate({'chunks':[{'input_tokens':1000,'cached_assessment':True}]})
         self.assertEqual([i['calls'] for i in cached], [0]*12)
+        partial = {'chunks':[{'input_tokens':1000,'cached_assessment':True},{'input_tokens':1000}]}
+        self.assertEqual(sizing(partial)['first_pass_calls'], 3)
+        with patch.dict(os.environ, BEDROCK_REVIEW_CANDIDATE='gpt_oss_20b'):
+            self.assertEqual(sizing(partial)['first_pass_calls'], 3)
 
     def test_digest_expiration_archive_and_pricing(self):
         validate(self.quote)

@@ -34,6 +34,12 @@ function blocking_allowances(quote) {
       : [];
   }).join(' ');
 }
+function qualification_pause(quote) {
+  const roles=quote?.binding?.routing?.routing?.roles;
+  const models=[...new Set(Object.values(roles || {}))].filter(name=>typeof name==='string' && /^[a-z0-9_-]{1,64}$/.test(name));
+  const route=models.length ? models.map(name=>'`'+name+'`').join(', ') : 'the configured model routing';
+  return `Hosted PR assessment did not start. This run made zero model calls. A matching routing qualification is required for ${route}.`;
+}
 function render(reason, quote, budget, report) {
   const lines = [];
   if (reason === 'cost_limit' && quote?.policy) {
@@ -56,19 +62,26 @@ function render(reason, quote, budget, report) {
       `Whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
   } else if (reason === 'qualification_required' && quote) {
     lines.push('### Hosted review paused', '',
-      'The configured Bedrock routing has no cached qualification record for this assessment fingerprint. Ordinary PR runs do not spend PR allowance on 33-batch routing qualification.',
+      qualification_pause(quote),
       '', `For local review, run \`npm run review:local -- ${quote.binding.pr}\` from the trusted base.`,
       `To qualify the routing in CI, [run PR validation](https://github.com/${quote.binding.repository}/actions/workflows/pr-validation.yml) on \`main\` with \`qualify_routing\` enabled.`,
       '', '<details><summary>PR cost estimates (excluding routing qualification)</summary>', '',
       `PR whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
+    const qualification=quote.qualification_estimate?.estimated_nanodollars;
+    if (Number.isSafeInteger(qualification) && qualification>=0)
+      lines.push(`The separate routing qualification has an estimated first pass of ${usd(qualification,Math.ceil)}.`);
   } else lines.push(reasons[reason] || reasons.infrastructure_failed);
   const sizing = report?.review_sizing || quote?.review_sizing;
   if (sizing) {
+    const rows=[];
     for (const strategy of ['baseline','adaptive']) {
       const plan = sizing[strategy];
       if (Number.isSafeInteger(plan?.first_pass_nanodollars) && plan.first_pass_nanodollars >= 0)
-        lines.push(`${strategy} first pass, ${plan.chunks} chunks: ${usd(plan.first_pass_nanodollars,Math.ceil)} (byte-based estimate, excluding qualification, verification and retries; ${plan.complete_evidence ? 'complete' : 'incomplete'} evidence).`);
+        rows.push(`| ${strategy} | ${plan.chunks} | ${Number.isSafeInteger(plan.first_pass_calls) ? plan.first_pass_calls : '—'} | ${usd(plan.first_pass_nanodollars,Math.ceil)} | ${plan.complete_evidence ? 'complete' : 'incomplete'} |`);
     }
+    if (rows.length) lines.push('', '| PR evidence plan | Planned chunks | Planned model calls | Estimated first pass | Source evidence |',
+      '| --- | ---: | ---: | ---: | --- |',...rows,'',
+      'First-pass estimates use UTF-8 byte counts and output allowances. Verification, retries and routing qualification are priced separately.');
   }
   if ((reason === 'cost_limit' && quote?.policy) || (reason === 'qualification_required' && quote)) lines.push('','</details>');
   if (Number.isInteger(report?.total_chunks)) lines.push(`Coverage: ${report.completed_chunks || 0}/${report.total_chunks} chunks. Partial results remain in the report artifact.`);
@@ -81,4 +94,4 @@ function failure(reason, report) {
     : '';
   return `adversarial review blocked (${code}): ${detail || 'inspect the review status and report artifact'}`;
 }
-module.exports = {render,reasons,usd,failure,blocking_allowances};
+module.exports = {render,reasons,usd,failure,blocking_allowances,qualification_pause};
