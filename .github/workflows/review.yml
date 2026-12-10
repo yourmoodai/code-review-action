@@ -346,9 +346,12 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const report = JSON.parse(require('node:fs').readFileSync('review-result/report.json', 'utf8'));
+            const fs = require('node:fs');
+            const report = JSON.parse(fs.readFileSync('review-result/report.json', 'utf8'));
+            const quoteFile = fs.existsSync('review-result/execution-quote.json') ? 'review-result/execution-quote.json' : 'review-result/quote.json';
+            const quote = fs.existsSync(quoteFile) ? JSON.parse(fs.readFileSync(quoteFile, 'utf8')) : report.quote;
             const publish = require('./_code_review_action/reviewer/publish.cjs');
-            const approved = await publish({github, context, core, head: process.env.HEAD_SHA, pr: process.env.PR_NUMBER, phase: 'complete', report, quote_artifact: process.env.QUOTE_ARTIFACT});
+            const approved = await publish({github, context, core, head: process.env.HEAD_SHA, pr: process.env.PR_NUMBER, phase: 'complete', report, quote, quote_artifact: process.env.QUOTE_ARTIFACT});
             core.setOutput('approved', String(approved === true));
             core.setOutput('published', 'true');
       - name: publish unavailable status

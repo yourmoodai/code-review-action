@@ -47,6 +47,23 @@ def finalize(report, *, qualified, synthesize=True):
     return report
 
 
+def run_usage(opening, closing):
+    prior = {call['id'] for call in opening['calls']}
+    phases = {name: {'reserved_calls': 0, 'metered_calls': 0, 'input_tokens': 0, 'output_tokens': 0}
+              for name in ('qualification', 'review')}
+    for call in closing['calls']:
+        if call['id'] in prior:
+            continue
+        phase = phases[call['phase']]
+        phase['reserved_calls'] += 1
+        usage = (call.get('metrics') or {}).get('usage', {})
+        if 'inputTokens' in usage and 'outputTokens' in usage:
+            phase['metered_calls'] += 1
+            phase['input_tokens'] += usage['inputTokens']
+            phase['output_tokens'] += usage['outputTokens']
+    return phases
+
+
 def render(report):
     def prose(value, limit):
         value = html.escape(str(value)).replace('\\', '\\\\').replace('*', '\\*').replace('_', '\\_').replace('`', '\\`').replace('[', '\\[').replace('#', '\\#')

@@ -53,9 +53,14 @@ def sizing(manifest):
     if not manifest['chunks'] or any('input_tokens' not in c for c in manifest['chunks']):
         return {'complete_evidence': False, 'chunks': len(manifest['chunks']), 'count_method': 'unavailable'}
     items = estimate(manifest)
+    fresh = [chunk for chunk in manifest['chunks'] if not chunk.get('cached_assessment')]
     return {'complete_evidence': feasible(manifest), 'chunks': len(manifest['chunks']),
             'count_method': manifest.get('token_count_method', 'utf8_bytes_plus_template_allowance_estimate'),
-            'first_pass_calls': len(FOCUS) * sum(not c.get('cached_assessment') for c in manifest['chunks']),
+            'cached_chunks': len(manifest['chunks']) - len(fresh),
+            'review_roles': list(FOCUS),
+            'first_pass_calls': len(FOCUS) * len(fresh),
+            'verification_scenario_calls': sum(i['calls'] for i in items if ' verification' in i['phase']),
+            'assessment_scenario_calls': sum(i['calls'] for i in items if ' verification' not in i['phase']),
             'first_pass_nanodollars': sum(i['estimated_nanodollars'] for i in items if i['phase'] in FOCUS),
             'retry_scenario_nanodollars': sum(i['estimated_nanodollars'] for i in items),
             'input_units': sum(c['input_tokens'] for c in manifest['chunks'])}

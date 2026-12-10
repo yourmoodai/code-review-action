@@ -1,7 +1,7 @@
 import unittest
 import json
 from unittest.mock import patch
-from reporting import finalize, fallback_overview
+from reporting import finalize, fallback_overview, run_usage
 from bedrock_client import BedrockError
 
 OVERVIEW = ('This change updates the review pipeline to assess independent code chunks and combine their results into a concise overview. '
@@ -10,6 +10,16 @@ OVERVIEW = ('This change updates the review pipeline to assess independent code 
 
 
 class ReportingTests(unittest.TestCase):
+    def test_usage_counts_only_this_runs_reservations_and_metered_tokens(self):
+        old = {'id': 'historical'}
+        rows = [old, {'id': 'unmetered', 'phase': 'qualification', 'metrics': None},
+                {'id': 'new', 'phase': 'review', 'metrics': {'usage': {'inputTokens': 14, 'outputTokens': 3}}}]
+        usage = run_usage({'calls': [old]}, {'calls': rows})
+        self.assertEqual(usage['qualification']['reserved_calls'], 1)
+        self.assertEqual(usage['qualification']['metered_calls'], 0)
+        self.assertEqual(usage['review'], {'reserved_calls': 1, 'metered_calls': 1,
+                                           'input_tokens': 14, 'output_tokens': 3})
+
     def test_runtime_limitations_are_disclosed_without_claiming_runtime_proof(self):
         limitations = [{'path': 'a.py', 'line': 2, 'expression': 'client.send'}]
         result = finalize(self.report(analysis_limitations=limitations), qualified=True)

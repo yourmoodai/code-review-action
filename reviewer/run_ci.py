@@ -41,7 +41,7 @@ try:
             or binding['routing'] != routed_models()):
         raise ValueError('review plan changed')
     report['review_sizing'] = preflight['quote']['review_sizing']
-    starting_cost = ledger.summary()['committed_usd']
+    opening_budget = ledger.summary()
     baseline = json.loads(Path('review-result/baseline-manifest.json').read_text())
     for field in ('files', 'total_lines', 'total_chunks', 'total_units', 'excluded_assets', 'test_evidence'):
         report[field] = baseline[field]
@@ -104,8 +104,11 @@ finally:
         Path('review-result/settled.json').write_text(json.dumps(report['budget'], indent=2)+'\n')
     from result_cache import measurements
     report['usage'] = measurements()
-    if ledger is not None and 'starting_cost' in globals():
-        report['usage']['incremental_committed_usd'] = ledger.summary()['committed_usd']-starting_cost
+    if ledger is not None and 'opening_budget' in globals():
+        from reporting import run_usage
+        report['usage']['incremental_committed_usd'] = report['budget']['committed_usd'] - opening_budget['committed_usd']
+        if 'calls' in opening_budget and 'calls' in report['budget']:
+            report['usage']['by_phase'] = run_usage(opening_budget, report['budget'])
     blocked = Path('review-result/budget-blocked.json')
     if blocked.exists():
         failed_call = json.loads(blocked.read_text())
