@@ -52,6 +52,8 @@ class QuoteTests(unittest.TestCase):
         self.assertEqual([i['calls'] for i in cached], [0]*12)
         partial = {'chunks':[{'input_tokens':1000,'cached_assessment':True},{'input_tokens':1000}]}
         self.assertEqual(sizing(partial)['first_pass_calls'], 3)
+        with patch.dict(os.environ, BEDROCK_REVIEW_CANDIDATE='gpt_oss_20b'):
+            self.assertEqual(sizing(partial)['first_pass_calls'], 3)
 
     def test_digest_expiration_archive_and_pricing(self):
         validate(self.quote)

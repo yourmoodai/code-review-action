@@ -55,7 +55,7 @@ def sizing(manifest):
     items = estimate(manifest)
     return {'complete_evidence': feasible(manifest), 'chunks': len(manifest['chunks']),
             'count_method': manifest.get('token_count_method', 'utf8_bytes_plus_template_allowance_estimate'),
-            'first_pass_calls': sum(i['calls'] for i in items if i['phase'] in FOCUS),
+            'first_pass_calls': len(FOCUS) * sum(not c.get('cached_assessment') for c in manifest['chunks']),
             'first_pass_nanodollars': sum(i['estimated_nanodollars'] for i in items if i['phase'] in FOCUS),
             'retry_scenario_nanodollars': sum(i['estimated_nanodollars'] for i in items),
             'input_units': sum(c['input_tokens'] for c in manifest['chunks'])}
