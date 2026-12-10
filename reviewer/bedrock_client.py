@@ -60,6 +60,11 @@ def invoke(operation, payload, deadline):
     except OSError:
         raise BedrockError('aws cli unavailable') from None
     if result.returncode:
+        code = re.search(r'An error occurred \(([A-Za-z]+)\) when calling the Converse operation', result.stderr or '')
+        if code and code[1] in {'AccessDeniedException', 'ValidationException', 'ResourceNotFoundException',
+                                'ThrottlingException', 'ServiceUnavailableException', 'ServiceQuotaExceededException',
+                                'ModelNotReadyException', 'ModelErrorException', 'InternalServerException'}:
+            raise BedrockError('bedrock converse failed: ' + code[1])
         raise BedrockError('bedrock invocation failed; check role permissions, model access and quota')
     if len(result.stdout.encode()) > MAX_RESPONSE_BYTES:
         raise BedrockError('bedrock response exceeds size limit')

@@ -43,7 +43,14 @@ module.exports = async function publish({github, context, core, head, pr, phase,
   else throw Error('invalid publication phase');
   const tests = evidence || report?.test_evidence;
   const links = tests?.head === head ? (tests.runs || []).filter(run=>Number.isSafeInteger(run.id) && run.id>0).map(run=>`[Test run ${run.id}](${context.serverUrl || 'https://github.com'}/${context.repo.owner}/${context.repo.repo}/actions/runs/${run.id})`).join(' · ') : '';
-  const body = `${marker}\nCommit: \`${head}\` · [CI evidence and review run](${runUrl})\n\n\n${content}`;
+  let body = `${marker}\nCommit: \`${head}\` · [CI evidence and review run](${runUrl})\n\n\n${content}`;
+  if (phase === 'complete') {
+    const inference = require('./inference_summary.cjs')(quote || report.quote, report.usage);
+    if (inference) {
+      if (core.summary) await core.summary.addRaw(inference.details).write();
+      if (inference.brief && body.length + inference.brief.length + 2 <= 2500) body += '\n\n' + inference.brief;
+    }
+  }
   if (body.length > 2500) throw Error('review comment exceeds 2500 characters');
   const comments = await github.paginate(github.rest.issues.listComments, {...context.repo, issue_number:Number(pr), per_page:100});
   const existing = comments.filter(comment => comment.user?.login === 'github-actions[bot]' && comment.user?.type === 'Bot' && comment.body?.startsWith(marker)).sort((a,b)=>a.id-b.id)[0];

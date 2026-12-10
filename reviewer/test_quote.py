@@ -51,6 +51,11 @@ class QuoteTests(unittest.TestCase):
         cached = estimate({'chunks':[{'input_tokens':1000,'cached_assessment':True}]})
         self.assertEqual([i['calls'] for i in cached], [0]*12)
         partial = {'chunks':[{'input_tokens':1000,'cached_assessment':True},{'input_tokens':1000}]}
+        plan = sizing(partial)
+        self.assertEqual(plan['cached_chunks'], 1)
+        self.assertEqual(set(plan['review_roles']), {'correctness', 'security', 'compatibility'})
+        self.assertGreaterEqual(plan['assessment_scenario_calls'], plan['first_pass_calls'])
+        self.assertGreater(plan['verification_scenario_calls'], 0)
         self.assertEqual(sizing(partial)['first_pass_calls'], 3)
         with patch.dict(os.environ, BEDROCK_REVIEW_CANDIDATE='gpt_oss_20b'):
             self.assertEqual(sizing(partial)['first_pass_calls'], 3)

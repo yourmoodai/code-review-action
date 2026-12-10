@@ -9,6 +9,16 @@ import bedrock_client as client
 
 
 class BedrockClientTests(unittest.TestCase):
+    def test_converse_error_exposes_only_known_service_code(self):
+        for code in ['AccessDeniedException', 'PrivatePayload']:
+            message = f'An error occurred ({code}) when calling the Converse operation: private details'
+            result = subprocess.CompletedProcess([], 255, '', message)
+            with patch.object(client.subprocess, 'run', return_value=result), self.assertRaises(client.BedrockError) as caught:
+                client.invoke('converse', {}, time.monotonic() + 10)
+            self.assertNotIn('private details', str(caught.exception))
+            self.assertNotIn('PrivatePayload', str(caught.exception))
+            self.assertEqual('AccessDeniedException' in str(caught.exception), code == 'AccessDeniedException')
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

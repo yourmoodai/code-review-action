@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as yaml from 'js-yaml';
 import approval from '../reviewer/approval.cjs';
+import inference_summary from '../reviewer/inference_summary.cjs';
 import scope from '../reviewer/scope.cjs';
 import publish from '../reviewer/publish.cjs';
 import {applicable} from '../reviewer/codeowners.cjs';
@@ -269,6 +270,23 @@ test('preflight displays the frozen PR plans and model separately from qualifica
   assert.ok(body.includes('| adaptive | 1 | 3 | $0.12 | complete |'));
   delete quote.review_sizing.adaptive.first_pass_calls;
   assert.ok(status.render('qualification_required',quote).includes('| adaptive | 1 | — |'));
+});
+
+test('the inference summary separates planned turns, conditional retries and unmetered attempts',()=>{
+  const plan={chunks:1, cached_chunks:0, first_pass_calls:3, first_pass_nanodollars:89793000,
+    assessment_scenario_calls:6, verification_scenario_calls:12};
+  const quote={review_sizing:{baseline:plan}, qualification_estimate:{calls:396, estimated_nanodollars:752819100}};
+  const usage={by_phase:{qualification:{reserved_calls:3, metered_calls:0, input_tokens:0, output_tokens:0},
+    review:{reserved_calls:0, metered_calls:0, input_tokens:0, output_tokens:0}}};
+  const {brief,details}=inference_summary(quote,usage);
+  assert.match(brief,/baseline 3/);
+  assert.match(details,/First-pass reviewer turns \| 3 \|/);
+  assert.match(details,/Estimated input units \| — \|/);
+  assert.match(details,/Estimated first-pass cost \| \$0\.09 \|/);
+  assert.match(details,/budgets for 396 calls/);
+  assert.match(details,/qualification \| 3 \| 0 \| — \| —/);
+  assert.match(details,/review \| 0 \| 0 \| 0 \| 0/);
+  assert.equal(inference_summary({},{}),null);
 });
 
 test('planning failures expose bounded diagnostics without submitting a review',async()=>{
