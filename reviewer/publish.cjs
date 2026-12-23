@@ -71,8 +71,19 @@ module.exports = async function publish({github, context, core, head, pr, phase,
       const detail = report.blocked_reason === 'cost_limit'
         ? require('./status.cjs').blocking_allowances(report.quote)
         : require('./status.cjs').qualification_pause(report.quote);
-      if (owners.length && await current() && !await received(pull)) await github.rest.issues.createComment({...context.repo,issue_number:Number(pr),
-        body:`${notification}\n${owners.join(' ')}: hosted review paused. ${detail} A maintainer can run a local review from trusted main with \`npm run review:local -- ${pr}\`. Automated approval remains required. See the review status for the reservation and allowances.`});
+      if (owners.length && await current() && !await received(pull)) {
+        const key = report.quote.routing_evidence?.key;
+        const tag = report.blocked_reason === 'qualification_required' && /^[a-f0-9]{64}$/.test(key)
+          ? '<!-- qualification:'+key+' -->' : '';
+        // A new commit still needs its own handoff, but the same missing pass needs only one mention.
+        const previous = tag && comments.find(c => c.user?.type==='Bot' && c.user.login==='github-actions[bot]' &&
+          /^<!-- savior-cost-notification:[a-f0-9]{40} -->\n/.test(c.body) && c.body.endsWith(tag));
+        const body = notification+'\n'+owners.join(' ')+': hosted review paused. '+detail+
+          ' A maintainer can run a local review from trusted main with `npm run review:local -- '+pr+
+          '`. Automated approval remains required.'+(tag ? '\n'+tag : '');
+        if (previous) await github.rest.issues.updateComment({...context.repo,comment_id:previous.id,body});
+        else await github.rest.issues.createComment({...context.repo,issue_number:Number(pr),body});
+      }
     }
     if (!report.findings?.length && !report.context_gaps?.length && !report.review_failures?.length) {
       core.notice('budget stop recorded; awaiting local review');

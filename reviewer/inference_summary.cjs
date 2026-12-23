@@ -1,10 +1,12 @@
-const {usd} = require('./status.cjs');
+const {usd, forecast_text} = require('./status.cjs');
 
 function inference_summary(quote, usage) {
   const plans = ['baseline', 'adaptive'].map(name => [name, quote?.review_sizing?.[name]])
     .filter(([, plan]) => Number.isSafeInteger(plan?.first_pass_calls));
   if (!plans.length && !usage?.by_phase) return null;
   const lines = ['### Inference workload'];
+  const advisory = forecast_text(quote);
+  if (advisory) lines.push('',advisory);
   const models = Object.values(quote?.binding?.routing?.routing?.roles || {});
   if (models.length) lines.push('', 'Models: ' + [...new Set(models)].filter(m => /^[a-z0-9_-]+$/.test(m)).join(', '));
   if (plans.length) {

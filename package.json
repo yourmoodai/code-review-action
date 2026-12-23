@@ -2,6 +2,7 @@
   "name": "code-review-action",
   "private": true,
   "version": "1.0.0",
+  "scripts": {"pilot": "node scripts/pilot.cjs"},
   "devDependencies": {
     "js-yaml": "^4.1.1"
   }

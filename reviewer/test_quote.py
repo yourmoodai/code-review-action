@@ -31,6 +31,68 @@ class QuoteTests(unittest.TestCase):
         self.ledger = Ledger(self.directory/'ledger.db')
         self.quote = apply_policy(create(MANIFESTS, self.ledger.summary(), QUALIFIED), self.ledger.policy_budget())
 
+    def test_preflight_binds_archive_diagnostics_to_the_quote(self):
+        def plan(args, **kwargs):
+            strategy = args[args.index('--strategy')+1]
+            Path(args[-1]).write_text(json.dumps({'manifest': MANIFESTS[strategy]}))
+            return preflight.subprocess.CompletedProcess(args, 0)
+
+        previous = self.directory/'previous-qualifications'
+        previous.mkdir()
+        (previous/'old.zip').touch()
+        with patch.object(preflight, 'DIRECTORY', self.directory), \
+                patch('preflight.cached_qualification', return_value=('d'*64, None)), \
+                patch('subprocess.run', side_effect=plan), \
+                patch('quote.qualification_estimate', return_value={'estimated_nanodollars': 123,
+                      'first_pass_calls': 66, 'first_pass_input_units': 480000}):
+            quote = preflight.build_quote(self.ledger)
+        self.assertEqual(quote['routing_evidence'], {'key': 'd'*64, 'archives': 1})
+        self.assertEqual(quote['forecast']['first_pass_calls'], 69)
+        self.assertIsNone(quote['forecast']['radius'])
+        self.assertEqual(quote['blocked_reason'], 'qualification_required')
+        validate(quote)
+        quote['routing_evidence']['archives'] = 0
+        with self.assertRaisesRegex(ValueError, 'invalid'):
+            validate(quote)
+
+    def test_ordinary_pr_can_reuse_a_trusted_fixture_pass_without_new_qualification(self):
+        from qualify import CASES, qualify, cached_qualification
+        from result_cache import restore
+
+        def compare(diff, files, *, strategy):
+            defects = [f for f in files if CASES[int(f.split('/')[1][4:])][3] == 'REQUEST_CHANGES']
+            return {'complete': True, 'findings': [{'file': f+':1'} for f in defects]}
+
+        saved = self.directory/'passes'
+        replies = [(case[3], [], 'simulated verdict') for case in CASES]
+        with patch.dict(os.environ, REVIEW_BUDGET_LEDGER=str(self.directory/'ledger.db'),
+                        REVIEW_RESULT_CACHE=str(self.directory/'cold'),
+                        REVIEW_QUALIFICATION_CACHE=str(saved), REVIEW_CACHE_DISABLED='false',
+                        QUALIFY_ROUTING='false'), patch('bedrock_client.complete', side_effect=AssertionError):
+            identity, missing = cached_qualification()
+            self.assertIsNone(missing)
+            with patch('qualify.run_model_reviewer', side_effect=replies) as reviewer, \
+                    patch('qualify.review_diff', side_effect=compare) as batches:
+                result = qualify(self.directory/'simulated.json')
+            self.assertTrue(result['qualified'])
+            self.assertEqual(reviewer.call_count, len(CASES))
+            self.assertEqual(batches.call_count, 4)
+            archive = self.directory/'trusted.zip'
+            with zipfile.ZipFile(archive, 'w') as zipped:
+                zipped.write(saved/(identity+'.json'), identity+'.json')
+
+            os.environ.update(PR_NUMBER='6', HEAD_SHA='new', REVIEW_RESULT_CACHE=str(self.directory/'warm'))
+            self.assertIsNone(cached_qualification()[1])
+            restore([archive], max_age=90*86400)
+            restored, evidence = cached_qualification()
+            self.assertEqual(identity, restored)
+            quote = create(MANIFESTS, self.ledger.summary(), evidence)
+            self.assertEqual(quote['phase'], 'review')
+            self.assertEqual(quote['items'][0]['calls'], 0)
+            self.assertEqual(quote['binding']['pr'], 6)
+            with patch('qualify.CASES', CASES[:-1]):
+                self.assertIsNone(cached_qualification()[1])
+
     def test_offline_projection_covers_retries_verification_and_summaries(self):
         with patch('bedrock_client.complete', side_effect=AssertionError('inference forbidden')):
             pr_only = create(MANIFESTS, self.ledger.summary(), None)
@@ -41,6 +103,14 @@ class QuoteTests(unittest.TestCase):
         self.assertEqual(pr_only['next_call_reserved_nanodollars'], 0)
         self.assertEqual(len(pr_only['items']), 12)
         self.assertIn('qualification_estimate', pr_only)
+        plan = pr_only['qualification_estimate']
+        self.assertEqual((plan['controls'], plan['defects']), (6, 4))
+        self.assertGreater(plan['first_pass_calls'], 0)
+        self.assertLess(plan['first_pass_calls'], plan['calls'])
+        self.assertGreater(plan['output_allowance_nanodollars'], 0)
+        self.assertGreater(plan['estimated_input_nanodollars'], 0)
+        self.assertEqual(plan['estimated_nanodollars'],
+                         plan['estimated_input_nanodollars'] + plan['output_allowance_nanodollars'])
         self.assertLess(pr_only['projected_nanodollars'], inline['projected_nanodollars'])
         self.assertEqual(apply_policy(pr_only, self.ledger.policy_budget())['blocked_reason'], 'qualification_required')
         self.assertTrue(inline['qualify_inline'])

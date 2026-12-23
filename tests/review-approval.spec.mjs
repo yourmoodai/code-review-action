@@ -251,7 +251,7 @@ test('qualification_required unlocks local review handoff without permitting a c
   const body=status.render('qualification_required',f.quote);
   assert.match(body,/zero model calls/);
   assert.doesNotMatch(body,/33-batch/);
-  assert.match(body,/qualify_routing/);
+  assert.doesNotMatch(body,/qualify_routing/);
   assert.match(body,/\$1\.08/);
   const report={commit_id:head,blocked_reason:'qualification_required',quote:f.quote};
   const approved=await publish({...f,head,pr:5,phase:'complete',report,quote_artifact:f.artifact.name});
@@ -265,7 +265,7 @@ test('preflight displays the frozen PR plans and model separately from qualifica
   quote.review_sizing={baseline:{chunks:3,first_pass_calls:9,first_pass_nanodollars:186773400,complete_evidence:true},
     adaptive:{chunks:1,first_pass_calls:3,first_pass_nanodollars:118869300,complete_evidence:true}};
   const body=status.render('qualification_required',quote);
-  assert.match(body,/qualification is required for `amazon_ergo`/);
+  assert.match(body,/CI found no matching test pass for `amazon_ergo`/);
   assert.ok(body.includes('| baseline | 3 | 9 | $0.19 | complete |'));
   assert.ok(body.includes('| adaptive | 1 | 3 | $0.12 | complete |'));
   delete quote.review_sizing.adaptive.first_pass_calls;
@@ -343,4 +343,50 @@ test('workflow serializes waivers and spending, keeps trusted checkouts, and gat
     assert.equal(checkout.with.ref,'${{ github.event.pull_request.base.sha || github.sha }}');
     assert.equal(checkout.with['persist-credentials'],false);
   }
+});
+
+test('a shared qualification shortfall survives a PR override and updates one owner notice',async()=>{
+  const f=fixture();
+  const key='d'.repeat(64);
+  const quote={...f.quote,phase:'qualification_required',qualify_inline:false,blocked_reason:'qualification_required',
+    next_call_reserved_nanodollars:0,estimated_nanodollars:489858600,
+    policy:{...f.quote.policy,pilot_remaining_nanodollars:39455945},
+    routing_evidence:{key,archives:0},qualification_estimate:{estimated_nanodollars:2314009500,
+      first_call_reserved_nanodollars:34483900,controls:6,defects:4,first_pass_calls:66}};
+  const artifact='review-cost-block-5-'+head+'-'+quote.id;
+  const report={commit_id:head,blocked_reason:quote.blocked_reason,quote};
+  f.comments.push({id:44,user:{login:'github-actions[bot]',type:'Bot'},
+    body:'<!-- savior-cost-notification:'+'e'.repeat(40)+' -->\nprevious\n<!-- qualification:'+key+' -->'});
+  await publish({...f,head,pr:5,phase:'complete',report,quote_artifact:artifact});
+  assert.equal(f.comments.length,2);
+  for (const {body} of f.comments) {
+    assert.match(body,/no saved test pass/);
+    assert.match(body,/\$2\.81/);
+    assert.match(body,/Shared pilot has \$0\.039455945/);
+    assert.doesNotMatch(body,/qualify_routing|pr_budget_usd/);
+  }
+  assert.ok(f.comments[0].body.includes(head));
+  assert.equal(f.outputs.awaiting_local_review,'true');
+  assert.equal(f.created.length,0);
+  quote.policy.pr_remaining_nanodollars=5e9;
+  assert.equal(status.qualification_plan(quote).state,'short');
+});
+
+test('qualification diagnostics distinguish estimates, hard stops and missing evidence',()=>{
+  const quote={policy:{pilot_remaining_nanodollars:40,pr_remaining_nanodollars:50,daily_remaining_nanodollars:40},
+    binding:{pr:5,repository:'org/repo'},routing_evidence:{archives:2},estimated_nanodollars:10,
+    qualification_estimate:{first_call_reserved_nanodollars:20,estimated_nanodollars:30}};
+  assert.equal(status.qualification_plan(quote).state,'estimated_fit');
+  assert.match(status.qualification_pause(quote),/None of the restored records/);
+  quote.policy.daily_remaining_nanodollars=39;
+  assert.equal(status.qualification_plan(quote).state,'short');
+  assert.match(status.qualification_pause(quote),/midnight UTC/);
+  assert.match(status.qualification_pause(quote),/first reservation fits/);
+  quote.policy.daily_remaining_nanodollars=20;
+  assert.equal(status.qualification_plan(quote).state,'short');
+  quote.policy.daily_remaining_nanodollars=19;
+  assert.equal(status.qualification_plan(quote).state,'blocked');
+  assert.match(status.qualification_pause(quote),/first call alone requires/);
+  delete quote.policy.daily_remaining_nanodollars;
+  assert.equal(status.qualification_plan(quote).state,'unknown');
 });
