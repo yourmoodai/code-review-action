@@ -5,7 +5,7 @@ const reasons = {
   disabled:'Review not performed: the Bedrock reviewer is disabled.',
   spending_unresolved:'Review blocked: earlier spending is missing or unattributed. Reconcile the ledger before new inference. A waiver cannot repair spending evidence.',
   cost_limit:'Hosted review reached its spending limit. Awaiting local review.',
-  qualification_required:'Hosted review paused: the configured model routing is not yet qualified. Run routing qualification or a local review.',
+  qualification_required:'No matching test pass was restored. Ordinary PR runs cannot start paid qualification.',
   budget_exhausted:'Review stopped at its spending limit. Coverage is incomplete.',
   invalid_model_request:'Bedrock rejected the model request (ValidationException). Check the model-specific inference parameters before retrying.',
   qualification_failed:'Review not performed: live model qualification failed.',
@@ -24,9 +24,9 @@ const reasons = {
   pr_not_ready:'Review not performed: the PR must be open, ready for review, and target the default branch.',
 };
 const usd = (n, round=Math.floor) => '$'+(round(n/1e7)/100).toFixed(2);
+const exact = n => '$' + (n / 1e9).toFixed(9).replace(/0+$/, '').replace(/\.$/, '.00');
 function blocking_allowances(quote) {
   const reserved = quote.next_call_reserved_nanodollars;
-  const exact = n => '$' + (n / 1e9).toFixed(9).replace(/0+$/, '').replace(/\.$/, '.00');
   const limits = [['Shared pilot', 'pilot'], ['PR', 'pr'], ['Daily', 'daily']];
   return limits.flatMap(([label, key]) => {
     const remaining = quote.policy[key + '_remaining_nanodollars'];
@@ -35,11 +35,58 @@ function blocking_allowances(quote) {
       : [];
   }).join(' ');
 }
+const money = n => Number.isSafeInteger(n) && n >= 0;
+
+function qualification_plan(quote) {
+  const estimate = quote.qualification_estimate;
+  const policy = quote.policy;
+  const first = estimate?.first_call_reserved_nanodollars;
+  const qualification = estimate?.estimated_nanodollars;
+  const review = quote.estimated_nanodollars;
+  const limits = [['Shared pilot','pilot'], ['PR','pr'], ['Daily','daily']]
+    .map(([name, key]) => ({name, key, left:policy?.[key + '_remaining_nanodollars']}));
+  if (!first || !qualification || ![first, qualification, review, qualification + review, ...limits.map(l => l.left)].every(money))
+    return {state:'unknown', gaps:[]};
+  const total = qualification + review;
+  const gaps = limits.filter(l => l.left < total || l.left < first);
+  const state = gaps.some(l => l.left < first) ? 'blocked' : gaps.length ? 'short' : 'estimated_fit';
+  return {state, first, total, qualification, review, limits, gaps};
+}
+
+function qualification_cost(estimate) {
+  if (!money(estimate?.first_pass_calls)) return '';
+  const inputs = estimate.estimated_input_nanodollars;
+  const outputs = estimate.output_allowance_nanodollars;
+  const calls = 'Qualification plans '+estimate.first_pass_calls+' first-pass calls before retries and verification.';
+  if (!money(inputs) || !money(outputs) || inputs + outputs !== estimate.estimated_nanodollars) return calls;
+  return calls+' Estimated input '+exact(inputs)+' plus up to '+exact(outputs)+' for output. Actual usage can be lower.';
+}
+
 function qualification_pause(quote) {
-  const roles=quote?.binding?.routing?.routing?.roles;
-  const models=[...new Set(Object.values(roles || {}))].filter(name=>typeof name==='string' && /^[a-z0-9_-]{1,64}$/.test(name));
-  const route=models.length ? models.map(name=>'`'+name+'`').join(', ') : 'the configured model routing';
-  return `Hosted PR assessment did not start. This run made zero model calls. A matching routing qualification is required for ${route}.`;
+  const roles = quote?.binding?.routing?.routing?.roles;
+  const models = [...new Set(Object.values(roles || {}))]
+    .filter(name => typeof name === 'string' && /^[a-z0-9_-]{1,64}$/.test(name));
+  const route = models.length ? models.map(name => '`'+name+'`').join(', ') : 'the configured reviewer';
+  const archives = quote.routing_evidence?.archives;
+  const reason = archives === 0 ? 'CI found no saved test pass'
+    : money(archives) ? 'None of the restored records supplied a valid test pass' : 'CI found no matching test pass';
+  const plan = qualification_plan(quote);
+  const lines = [reason+' for '+route+'. Only a manual dispatch can start paid qualification. This run made zero model calls.'];
+  if (plan.state === 'unknown') {
+    lines.push('Check the current spending quote before starting qualification.');
+    return lines.join(' ');
+  }
+  lines.push('Estimated first pass '+usd(plan.total,Math.ceil)+' including synthetic tests and PR review.');
+  for (const limit of plan.gaps) lines.push(limit.name+' has '+exact(limit.left)+' left.');
+  if (plan.state === 'blocked') lines.push('The first call alone requires '+exact(plan.first)+'.');
+  if (plan.state === 'short') lines.push('The first reservation fits. The run could stop partway through.');
+  if (plan.gaps.some(l => l.key === 'pilot'))
+    lines.push('Check the shared pilot ledger before retrying. Raising the PR cap alone cannot fund this estimate.');
+  else if (plan.gaps.some(l => l.key === 'daily'))
+    lines.push('Check the daily balance after midnight UTC.');
+  else if (plan.gaps.length)
+    lines.push('Review the PR spending cap before dispatch.');
+  return lines.join(' ');
 }
 function render(reason, quote, budget, report) {
   const lines = [];
@@ -62,15 +109,27 @@ function render(reason, quote, budget, report) {
       '', '<details><summary>Cost estimates</summary>', '',
       `Whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
   } else if (reason === 'qualification_required' && quote) {
-    lines.push('### Hosted review paused', '',
-      qualification_pause(quote),
-      '', `For local review, run \`npm run review:local -- ${quote.binding.pr}\` from the trusted base.`,
-      `To qualify the routing in CI, [run PR validation](https://github.com/${quote.binding.repository}/actions/workflows/pr-validation.yml) on \`main\` with \`qualify_routing\` enabled.`,
-      '', '<details><summary>PR cost estimates (excluding routing qualification)</summary>', '',
-      `PR whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
-    const qualification=quote.qualification_estimate?.estimated_nanodollars;
-    if (Number.isSafeInteger(qualification) && qualification>=0)
-      lines.push(`The separate routing qualification has an estimated first pass of ${usd(qualification,Math.ceil)}.`);
+    const estimate=quote.qualification_estimate;
+    const key=quote.routing_evidence?.key;
+    const plan=qualification_plan(quote);
+    lines.push('### Hosted review paused', '', qualification_pause(quote));
+    if (money(estimate?.controls) && money(estimate?.defects))
+      lines.push('', 'The reviewer must accept '+estimate.controls+' clean changes, catch '+estimate.defects+
+        ' seeded defects and pass the per-file comparison. Grouped review is tested separately.');
+    if (plan.state === 'estimated_fit' && !quote.policy.spending_approval) {
+      lines.push('', `A maintainer can [run PR validation](https://github.com/${quote.binding.repository}/actions/workflows/pr-validation.yml) on \`main\` with \`qualify_routing\` enabled after checking all three limits.`);
+    }
+    lines.push('', `For local review, run \`npm run review:local -- ${quote.binding.pr}\` from the trusted base.`,
+      '', '<details><summary>Evidence and cost estimates</summary>', '');
+    if (/^[a-f0-9]{64}$/.test(key)) lines.push('Qualification key `'+key+'`.');
+    if (plan.state !== 'unknown') {
+      lines.push('Synthetic tests '+usd(plan.qualification,Math.ceil)+' · PR review '+usd(plan.review,Math.ceil)+
+        ' (estimates rounded up separately). The actual limits apply per call.');
+      lines.push(plan.limits.map(l => l.name+' '+exact(l.left)).join(' · ')+' remaining.');
+    }
+    const breakdown = qualification_cost(estimate);
+    if (breakdown) lines.push(breakdown);
+    lines.push(`PR whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
   } else lines.push(reasons[reason] || reasons.infrastructure_failed);
   if (reason === 'invalid_model_request' && ['temperature','topP','maxTokens','stopSequences'].includes(report?.invalid_request_field))
     lines.push('Unsupported parameter: ' + report.invalid_request_field + '.');
@@ -97,4 +156,4 @@ function failure(reason, report) {
     : '';
   return `adversarial review blocked (${code}): ${detail || 'inspect the review status and report artifact'}`;
 }
-module.exports = {render,reasons,usd,failure,blocking_allowances,qualification_pause};
+module.exports = {render,reasons,usd,failure,blocking_allowances,qualification_pause,qualification_plan,qualification_cost};

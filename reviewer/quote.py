@@ -100,9 +100,19 @@ def qualification_estimate():
     from model_catalog import selected as selected_model, cost, reserved_input_tokens
     first_model = selected_model('correctness')
     first_call = cost(first_model, reserved_input_tokens(first_model, chunks[0]['input_tokens']), output_limit(first_model)) if chunks else 0
+    initial = [i for i in items if i['phase'] in FOCUS]
+    estimated = sum(i['estimated_nanodollars'] for i in initial)
+    fresh = sum(not chunk.get('cached_assessment') for chunk in chunks)
+    models = [selected_model(i['role']) for i in initial]
+    output = fresh * sum(cost(model, 0, output_limit(model)) for model in models)
     return {'phase': 'qualification',
+            'controls': sum(c[3] == 'APPROVE' for c in CASES),
+            'defects': sum(c[3] == 'REQUEST_CHANGES' for c in CASES),
+            'first_pass_calls': fresh * len(initial),
+            'estimated_input_nanodollars': estimated - output,
+            'output_allowance_nanodollars': output,
             'calls': sum(i['calls'] for i in items),
-            'estimated_nanodollars': sum(i['estimated_nanodollars'] for i in items if i['phase'] in FOCUS),
+            'estimated_nanodollars': estimated,
             'reserved_nanodollars': sum(i['reserved_nanodollars'] for i in items),
             'first_call_reserved_nanodollars': first_call}
 
