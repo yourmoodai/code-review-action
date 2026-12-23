@@ -18,7 +18,7 @@ def digest(value):
 def configuration():
     from result_cache import SOURCES, source_identity
     root = Path(__file__).parent
-    files = [root/name for name in sorted(set(SOURCES) | {'run_ci.py', 'preflight.py', 'cost_policy.py', 'requirements.txt'})]
+    files = [root/name for name in sorted(set(SOURCES) | {'run_ci.py', 'preflight.py', 'forecast.py', 'cost_policy.py', 'requirements.txt'})]
     files.extend(sorted(root.glob('*.cjs')))
     repo_root = root.parent
     files.append(repo_root/'.github/workflows/review.yml')
@@ -65,6 +65,7 @@ def sizing(manifest):
             'cached_chunks': len(manifest['chunks']) - len(fresh),
             'review_roles': list(FOCUS),
             'first_pass_calls': len(FOCUS) * len(fresh),
+            'fresh_input_units': sum(c['input_tokens'] for c in fresh),
             'verification_scenario_calls': sum(i['calls'] for i in items if ' verification' in i['phase']),
             'assessment_scenario_calls': sum(i['calls'] for i in items if ' verification' not in i['phase']),
             'first_pass_nanodollars': sum(i['estimated_nanodollars'] for i in items if i['phase'] in FOCUS),
@@ -109,6 +110,8 @@ def qualification_estimate():
             'controls': sum(c[3] == 'APPROVE' for c in CASES),
             'defects': sum(c[3] == 'REQUEST_CHANGES' for c in CASES),
             'first_pass_calls': fresh * len(initial),
+            'first_pass_input_units': len(initial) * sum(c['input_tokens'] for c in chunks
+                                                       if not c.get('cached_assessment')),
             'estimated_input_nanodollars': estimated - output,
             'output_allowance_nanodollars': output,
             'calls': sum(i['calls'] for i in items),
@@ -220,6 +223,7 @@ def create(manifests, summary, qualification, *, now=None, qualify_inline=None):
     maximum = sum(i['reserved_nanodollars'] for i in items)
     quote = {'schema': 3, 'binding': binding, 'issued_at': now, 'expires_at': now+86400,
              'phase': 'review' if selected else 'qualification_required',
+             'planned_strategy': planned, 'review_focus': FOCUS,
              'qualify_inline': bool(inline and not selected),
              'projection_informational': True, 'next_call_reserved_nanodollars': next_reservation,
              'review_sizing': {name: sizing(m) for name, m in manifests.items()},

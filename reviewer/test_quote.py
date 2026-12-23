@@ -43,9 +43,12 @@ class QuoteTests(unittest.TestCase):
         with patch.object(preflight, 'DIRECTORY', self.directory), \
                 patch('preflight.cached_qualification', return_value=('d'*64, None)), \
                 patch('subprocess.run', side_effect=plan), \
-                patch('quote.qualification_estimate', return_value={'estimated_nanodollars': 123}):
+                patch('quote.qualification_estimate', return_value={'estimated_nanodollars': 123,
+                      'first_pass_calls': 66, 'first_pass_input_units': 480000}):
             quote = preflight.build_quote(self.ledger)
         self.assertEqual(quote['routing_evidence'], {'key': 'd'*64, 'archives': 1})
+        self.assertEqual(quote['forecast']['first_pass_calls'], 69)
+        self.assertIsNone(quote['forecast']['radius'])
         self.assertEqual(quote['blocked_reason'], 'qualification_required')
         validate(quote)
         quote['routing_evidence']['archives'] = 0

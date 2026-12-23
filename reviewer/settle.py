@@ -20,6 +20,8 @@ def settle(directory):
             db.backup(snapshot)
     summary = Ledger(output / 'ledger.db').summary()
     (output / 'settled.json').write_text(json.dumps(summary, indent=2) + '\n')
+    from forecast import save
+    save(directory, summary)
     return summary
 
 

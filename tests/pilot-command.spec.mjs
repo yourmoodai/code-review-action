@@ -95,3 +95,14 @@ test('reject stale or untrusted evidence before recommending a dispatch',()=>{
   assert.throws(()=>inspect(repository,'8',responses(old).get),/expired_or_invalid/);
   assert.throws(()=>inspect('../repo','8',f.get),/OWNER/);
 });
+
+test('prediction uncertainty stays distinct from authorization',()=>{
+  const quote=fixture();
+  quote.forecast={scenario:100000000, prediction:300000000, estimated_input_tokens:1200,
+    training:8, calibration:19, radius:1000000001, holdout:2, within_dollar:1};
+  quote.policy.pilot_remaining_nanodollars=1;
+  const message=describe({quote,run:7});
+  assert.match(message,/exceeds \$1/);
+  assert.match(message,/1\/2/);
+  assert.doesNotMatch(message,/gh workflow run/);
+});

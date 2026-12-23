@@ -3,7 +3,7 @@ const {execFileSync} = require('node:child_process');
 const {isDeepStrictEqual} = require('node:util');
 const routing = require('../reviewer/routing.json');
 const {verify_archive} = require('../reviewer/approval.cjs');
-const {qualification_plan, qualification_pause, qualification_cost, blocking_allowances} = require('../reviewer/status.cjs');
+const {qualification_plan, qualification_pause, qualification_cost, forecast_text, blocking_allowances} = require('../reviewer/status.cjs');
 
 function read(path) {
   return execFileSync('gh', ['api', '--method', 'GET', path], {maxBuffer: 4_000_000}); // 4 MB
@@ -42,6 +42,8 @@ function describe({quote, run}) {
   const {repository,pr,head,base} = quote.binding;
   const lines = ['Read-only estimate for '+repository+' #'+pr+' from run '+run+'. No dispatch or model calls.',
     'Quote issued '+new Date(quote.issued_at*1000).toISOString()+'. CI rechecks the live balance.'];
+  const advisory = forecast_text(quote);
+  if (advisory) lines.push(advisory);
   if (quote.blocked_reason === 'cost_limit') return [...lines, blocking_allowances(quote)].join('\n');
   lines.push(qualification_pause(quote));
   const plan = qualification_plan(quote);

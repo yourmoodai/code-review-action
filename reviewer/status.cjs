@@ -53,6 +53,19 @@ function qualification_plan(quote) {
   return {state, first, total, qualification, review, limits, gaps};
 }
 
+function forecast_text(quote) {
+  const f = quote?.forecast;
+  if (!money(f?.scenario) || !money(f.prediction)) return '';
+  const phase = quote.phase === 'qualification_required' ? 'qualification and PR' : 'PR only';
+  const first = 'Ergo '+phase+' scenario '+usd(f.scenario,Math.ceil)+
+    ' at about '+f.estimated_input_tokens+' input tokens and 1,024 output tokens per call before retries and verification.';
+  if (f.training < 8) return first+' Uncalibrated ('+f.training+'/8 training PRs).';
+  const prediction = ' All-attempt forecast '+usd(f.prediction,Math.ceil)+'.';
+  if (!money(f.radius)) return first+prediction+' Uncalibrated ('+f.calibration+'/19 calibration PRs, '+f.pending+' unsettled).';
+  return first+prediction+' Estimated 95% error radius '+usd(f.radius,Math.ceil)+
+    (f.radius>1e9 ? ' exceeds $1.' : '.')+' Later PRs within $1: '+f.within_dollar+'/'+f.holdout+'.';
+}
+
 function qualification_cost(estimate) {
   if (!money(estimate?.first_pass_calls)) return '';
   const inputs = estimate.estimated_input_nanodollars;
@@ -127,6 +140,8 @@ function render(reason, quote, budget, report) {
         ' (estimates rounded up separately). The actual limits apply per call.');
       lines.push(plan.limits.map(l => l.name+' '+exact(l.left)).join(' · ')+' remaining.');
     }
+    const advisory = forecast_text(quote);
+    if (advisory) lines.push(advisory);
     const breakdown = qualification_cost(estimate);
     if (breakdown) lines.push(breakdown);
     lines.push(`PR whole-plan worst-case projection (informational): ${usd(quote.projected_nanodollars,Math.ceil)}.`);
@@ -156,4 +171,4 @@ function failure(reason, report) {
     : '';
   return `adversarial review blocked (${code}): ${detail || 'inspect the review status and report artifact'}`;
 }
-module.exports = {render,reasons,usd,failure,blocking_allowances,qualification_pause,qualification_plan,qualification_cost};
+module.exports = {render,reasons,usd,failure,blocking_allowances,qualification_pause,qualification_plan,qualification_cost,forecast_text};

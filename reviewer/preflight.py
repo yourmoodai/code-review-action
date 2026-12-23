@@ -77,6 +77,13 @@ def build_quote(ledger):
     # Include diagnostics in the quote digest, never in the model cache key.
     archives = len(list((DIRECTORY / 'previous-qualifications').glob('*.zip')))
     quote['routing_evidence'] = {'key': identity, 'archives': archives}
+    import forecast
+    try:
+        prediction = forecast.estimate(quote, quote['planned_strategy'], forecast.history(DIRECTORY))
+        if prediction:
+            quote['forecast'] = prediction
+    except (OSError, KeyError, TypeError, ValueError, OverflowError, zipfile.BadZipFile) as error:
+        print('forecast unavailable:', type(error).__name__)
     quote = apply_policy(quote, ledger.policy_budget())
     (DIRECTORY/'quote.json').write_text(json.dumps(quote, indent=2)+'\n')
     return quote
